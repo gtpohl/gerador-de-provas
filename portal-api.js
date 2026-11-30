@@ -11,3 +11,6 @@ export async function logout(){try{if(token)await request('/auth/v1/logout',{});
 export async function recover(email){const redirect=new URL('aluno.html',location.href);await request('/auth/v1/recover?redirect_to='+encodeURIComponent(redirect.href),{email});}
 export function acceptRecovery(){const h=new URLSearchParams(location.hash.slice(1));if(h.get('type')==='recovery'&&h.get('access_token')){token=h.get('access_token');history.replaceState(null,'',location.pathname);return true;}return false;}
 export async function changePassword(password){if(password.length<12)throw Error('Use pelo menos 12 caracteres.');await request('/auth/v1/user',{password},'PUT');}
+
+export const edge=body=>request('/functions/v1/portal-registration',body);
+export const currentToken=()=>token;

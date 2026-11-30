@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const ids=['portal-email','portal-password','portal-login','portal-logout','portal-send','portal-exam','portal-links','portal-publish','portal-details','portal-status'];
+const ids=['portal-load-links','portal-email','portal-password','portal-login','portal-logout','portal-send','portal-exam','portal-links','portal-publish','portal-details','portal-status'];
 const fields=Object.fromEntries(ids.map(id=>[id,{value:'',checked:false,textContent:'',disabled:false}]));
 let calls=[];
 const c={document:{getElementById:id=>fields[id]},login:async()=>{},logout:async()=>{},request:async(...args)=>{calls.push(args);return [];},window:{atelierPortalSnapshot:()=>({title:'Avaliação',rows:[{ra:'001',payload:{note:10,questions:[{key:'X',answer:'A'}]}}]})}};
