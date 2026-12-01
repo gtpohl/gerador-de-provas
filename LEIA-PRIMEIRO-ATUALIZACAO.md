@@ -1,3 +1,12 @@
+# Nova entrada exclusiva para alunos
+
+Publique todos os arquivos deste ZIP, incluindo portal-aluno.html, portal-aluno.js, portal-aluno.css e student-portal-config.js. Em seguida divulgue:
+https://gtpohl.github.io/gerador-de-provas/portal-aluno.html
+
+Os botões “Criar minha conta” e “Já tenho conta” direcionam o aluno ao cadastro ou login. Veja PORTAL-DO-ALUNO.md para os detalhes. O painel do professor continua separado e a aprovação das inscrições permanece obrigatória.
+
+---
+
 # Ateliê de Provas — autoinscrição com senha pessoal
 
 ## O que muda nesta versão
