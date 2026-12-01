@@ -9,7 +9,7 @@ async function fetchMock(url,opts={}){opts.method=opts.method||'GET';const path=
  else if(path==='/rest/v1/portal_registration_requests'&&opts.method==='PATCH')data=b.status==='processing'?(locked?[]:[{...registration,status:'processing'}]):[];
  else if(path==='/rest/v1/portal_registration_requests'&&opts.method==='POST'){data=null;if(duplicate){status=409;data={message:'duplicate'};}}
  else if(path==='/rest/v1/portal_registration_batches')data=[{id,teacher_id:teacher}];
- else if(path==='/rest/v1/rpc/portal_registration_limit'||path==='/rest/v1/rpc/portal_submit_registration')data=true;
+ else if(path==='/rest/v1/rpc/portal_registration_limit'||path==='/rest/v1/rpc/portal_submit_registration_v2')data=true;
  else if(path==='/auth/v1/admin/users'&&opts.method==='POST'){studentCreated=true;data={id:student};}
  else if(path==='/rest/v1/rpc/portal_finish_registration'){if(finishFail){status=400;data={message:'Vínculo inválido'};}else data=null;}
  else if(path==='/rest/v1/portal_students')data=opts.method==='GET'?(profile?[profile]:[]):null;
@@ -31,7 +31,7 @@ async function invoke(body,token='valid',origin='https://gtpohl.github.io'){retu
  finishFail=true;calls=[];r=await invoke({action:'approve',id});assert.equal(r.status,400);assert.ok(calls.some(c=>c.method==='DELETE'&&c.path==='/auth/v1/admin/users/'+student));assert.ok(calls.some(c=>c.body?.status==='pending'));finishFail=false;
  profile={user_id:student,teacher_id:teacher,...registration};calls=[];r=await invoke({action:'reset',user_id:student});assert.equal(r.status,200);assert.ok(calls.findIndex(c=>c.body?.must_change_password===true)<calls.findIndex(c=>c.path==='/auth/v1/admin/users/'+student));
  r=await invoke({action:'set_password',password:'fraca'},'student');assert.equal(r.status,400);
- calls=[];r=await invoke({action:'set_password',password:'NovaSenhaSegura!123'},'student');assert.equal(r.status,200);assert.ok(calls.findIndex(c=>c.path==='/auth/v1/admin/users/'+student)<calls.findIndex(c=>c.body?.must_change_password===false));
+ calls=[];r=await invoke({action:'set_password',password:'Abcd123!'},'student');assert.equal(r.status,200);assert.ok(calls.findIndex(c=>c.path==='/auth/v1/admin/users/'+student)<calls.findIndex(c=>c.body?.must_change_password===false));
  r=await invoke({action:'list'},'valid','https://wrong.example');assert.equal(r.status,403);
  console.log('Backend: 11 cenários aprovados — autenticação, autorização, formulário, duplicatas, criação, concorrência, compensação, redefinição, senha e origem.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

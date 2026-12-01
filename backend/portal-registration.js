@@ -13,12 +13,32 @@ const db=(table,query='')=>'/rest/v1/'+table+query;
 const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))).map(n=>n.toString(16).padStart(2,'0')).join('');
 function random(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,v=>v.toString(16).padStart(2,'0')).join('');}
 function password(){return 'Aa7!'+random(12);}
-function validPassword(p){return typeof p==='string'&&p.length>=12&&p.length<=128&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);}
+function validPassword(p){return typeof p==='string'&&p.length>=8&&p.length<=128&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);}
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s);
-function fields(b){const name=String(b.name||'').trim(),ra=String(b.ra||'').trim(),class_name=String(b.class_name||'').trim(),email=String(b.email||'').trim().toLowerCase();if(name.length<2||name.length>150||!/^[-\w.]{1,40}$/.test(ra)||!class_name||class_name.length>80||email.length>254||!/^\S+@\S+\.\S+$/.test(email))throw new Fail('Confira nome, RA, turma e e-mail.');return {name,ra,class_name,email};}
+function fields(b,autoRA=false){const name=String(b.name||'').trim(),ra=String(b.ra||'').trim(),class_name=String(b.class_name||'').trim(),email=String(b.email||'').trim().toLowerCase();if(name.length<2||name.length>150||(!autoRA&&!/^[-\w.]{1,40}$/.test(ra))||class_name.length>80||email.length>254||!/^\S+@\S+\.\S+$/.test(email))throw new Fail('Confira nome, RA, turma e e-mail.');return {name,ra,class_name,email};}
 async function identity(req){const token=(req.headers.get('Authorization')||'').replace(/^Bearer /,'');if(!token)throw new Fail('Entre com sua conta.',401);const u=await api('/auth/v1/user',null,'GET',{Authorization:'Bearer '+token});return {u,token};}
 async function teacher(u){const rows=await api(db('portal_teachers','?user_id=eq.'+u.id+'&select=user_id'));if(!rows.length)throw new Fail('Acesso exclusivo do professor.',403);}
 async function oneRequest(id,teacherId){if(!uuid(id))throw new Fail('Solicitação inválida.');const rows=await api(db('portal_registration_requests','?id=eq.'+id+'&teacher_id=eq.'+teacherId));if(!rows.length)throw new Fail('Solicitação não encontrada.',404);return rows[0];}
+async function mayManage(teacherId,userId){
+ if(teacherId===userId)return true;
+ const own=await api(db('portal_students','?teacher_id=eq.'+teacherId+'&user_id=eq.'+userId+'&select=user_id'));if(own.length)return true;
+ const linked=await api(db('portal_results','?teacher_id=eq.'+teacherId+'&student_id=eq.'+userId+'&select=student_id&limit=1'));return !!linked.length;
+}
+async function directory(u,students){
+ const results=await api(db('portal_results','?teacher_id=eq.'+u.id+'&select=student_id,payload'));
+ const map=new Map(students.map(s=>[s.user_id,{...s,managed:true}]));map.set(u.id,{user_id:u.id,email:u.email,name:'Professor',class_name:'',ra:'',managed:false});
+ for(const r of results)if(!map.has(r.student_id))map.set(r.student_id,{user_id:r.student_id,name:r.payload?.name||'',class_name:r.payload?.group||'',managed:false});
+ const accounts=[];
+ for(const a of map.values()){const data=await api('/auth/v1/admin/users/'+a.user_id);const user=data.user||data;accounts.push({...a,email:user.email,display_name:user.user_metadata?.display_name||user.user_metadata?.full_name||user.user_metadata?.name||a.name});}
+ return accounts;
+}
+async function notifyRequest(r,attempts=0){
+ const key=Deno.env.get('BREVO_API_KEY'),sender=Deno.env.get('BREVO_SENDER_EMAIL');if(!key||!sender)return false;
+ const data=await api('/auth/v1/admin/users/'+r.teacher_id),user=data.user||data;
+ let sent=false;
+ try{const response=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':key,'Content-Type':'application/json'},body:JSON.stringify({sender:{name:'Ateliê de Provas',email:sender},to:[{email:user.email}],subject:'Nova solicitação de cadastro de aluno',textContent:`Nova solicitação recebida.\nNome: ${r.name}\nRA: ${r.ra}\nTurma: ${r.class_name||'Não informada'}\nE-mail: ${r.email}\nConfira e aprove no painel: https://gtpohl.github.io/gerador-de-provas/professor-cadastros.html\nNenhuma senha é enviada neste aviso.`}),signal:AbortSignal.timeout(8000)});sent=response.ok;}catch{}
+ await api(db('portal_registration_notifications','?request_id=eq.'+r.id),{status:sent?'sent':'failed',attempts:attempts+1,...(sent?{sent_at:new Date().toISOString()}:{})},'PATCH');return sent;
+}
 export async function handler(req){
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return result({message:'Método inválido.'},405);
@@ -28,21 +48,22 @@ export async function handler(req){
  if(b.action==='submit'){
   if(b.website)return result({ok:true});
   if(typeof b.code!=='string'||!/^[0-9a-f]{48}$/.test(b.code))throw new Fail('Use o link de cadastro fornecido pelo professor.');
-  const data=fields(b),token_hash=await hash(b.code);
+  const data=fields(b,true),token_hash=await hash(b.code);
   const batches=await api(db('portal_registration_batches','?token_hash=eq.'+token_hash+'&active=eq.true&expires_at=gt.'+encodeURIComponent(new Date().toISOString())));
   if(!batches.length)throw new Fail('Este link de cadastro está fechado ou expirou.');const batch=batches[0];
   const ip=req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown';
   const allowed=await api('/rest/v1/rpc/portal_registration_limit',{p_bucket:await hash(batch.id+':'+ip)});if(!allowed)throw new Fail('Limite de solicitações atingido. Tente novamente em uma hora.',429);
-  await api('/rest/v1/rpc/portal_submit_registration',{p_batch:batch.id,p_name:data.name,p_ra:data.ra,p_class:data.class_name,p_email:data.email});
-  out={ok:true,message:'Solicitação recebida. Aguarde a conferência do professor. Se já enviou estes dados, não precisa repetir.'};
+  const submitted=await api('/rest/v1/rpc/portal_submit_registration_v2',{p_batch:batch.id,p_name:data.name,p_class:data.class_name,p_email:data.email});
+  if(submitted?.id)await notifyRequest({...data,id:submitted.id,ra:submitted.ra,teacher_id:batch.teacher_id}).catch(()=>{});
+  out={ok:true,ra:submitted?.ra||null,message:'Solicitação recebida. Aguarde a conferência do professor. Se já enviou estes dados, não precisa repetir.'};
  }else{
   const {u}=await identity(req);
   if(b.action==='status'){
-   const rows=await api(db('portal_students','?user_id=eq.'+u.id+'&select=name,ra,class_name,must_change_password,session_not_before'));
+   const rows=await api(db('portal_students','?user_id=eq.'+u.id+'&select=name,display_name,ra,class_name,must_change_password,session_not_before'));
    out={student:rows[0]||null};
   }else if(b.action==='set_password'){
    const rows=await api(db('portal_students','?user_id=eq.'+u.id));if(!rows.length)throw new Fail('Conta não gerenciada por este cadastro.');
-   if(!validPassword(b.password))throw new Fail('Use 12 a 128 caracteres, com maiúscula, minúscula, número e símbolo.');
+   if(!validPassword(b.password))throw new Fail('Use 8 a 128 caracteres, com maiúscula, minúscula, número e símbolo.');
    const current=await api('/auth/v1/token?grant_type=password',{email:u.email,password:b.password}).catch(()=>null);
    if(current?.access_token)throw new Fail('Escolha uma senha diferente da senha atual.');
    // Keep the gate closed if updating the password or profile fails.
@@ -56,7 +77,17 @@ export async function handler(req){
     const rows=await api(db('portal_registration_batches'),{teacher_id:u.id,title,token_hash:await hash(code)},'POST',{Prefer:'return=representation'});
     out={id:rows[0].id,code,expires_at:rows[0].expires_at};
    }else if(b.action==='list'){
-    out={requests:await api(db('portal_registration_requests','?teacher_id=eq.'+u.id+'&order=created_at.desc&limit=1000')),batches:await api(db('portal_registration_batches','?teacher_id=eq.'+u.id+'&select=id,title,active,expires_at&order=created_at.desc')),students:await api(db('portal_students','?teacher_id=eq.'+u.id+'&select=user_id,name,ra,class_name,email,must_change_password'))};
+    const requests=await api(db('portal_registration_requests','?teacher_id=eq.'+u.id+'&order=created_at.desc&limit=1000'));
+    const students=await api(db('portal_students','?teacher_id=eq.'+u.id+'&select=user_id,name,display_name,ra,class_name,email,must_change_password'));
+    out={requests,batches:await api(db('portal_registration_batches','?teacher_id=eq.'+u.id+'&select=id,title,active,expires_at&order=created_at.desc')),students,accounts:await directory(u,students),notifications:await api(db('portal_registration_notifications','?teacher_id=eq.'+u.id+'&select=request_id,status,attempts')),email_configured:!!(Deno.env.get('BREVO_API_KEY')&&Deno.env.get('BREVO_SENDER_EMAIL'))};
+   }else if(b.action==='edit_display_name'){
+    if(!uuid(b.user_id))throw new Fail('Conta inválida.');const name=String(b.display_name||'').trim();if(name.length<2||name.length>150)throw new Fail('Informe um nome com 2 a 150 caracteres.');
+    if(!await mayManage(u.id,b.user_id))throw new Fail('Conta fora da sua administração.',403);
+    await api('/auth/v1/admin/users/'+b.user_id,{user_metadata:{display_name:name,name,full_name:name}},'PUT');
+    await api(db('portal_students','?user_id=eq.'+b.user_id+'&teacher_id=eq.'+u.id),{display_name:name},'PATCH');out={ok:true};
+   }else if(b.action==='retry_notifications'){
+    const queue=await api(db('portal_registration_notifications','?teacher_id=eq.'+u.id+'&status=neq.sent&limit=20'));let sent=0;
+    for(const n of queue){const r=await oneRequest(n.request_id,u.id);if(await notifyRequest(r,n.attempts))sent++;}out={ok:true,sent};
    }else if(b.action==='close_batch'){
     if(!uuid(b.id))throw new Fail('Lote inválido.');await api(db('portal_registration_batches','?id=eq.'+b.id+'&teacher_id=eq.'+u.id),{active:false},'PATCH');out={ok:true};
    }else if(b.action==='edit'||b.action==='reject'){
@@ -67,7 +98,7 @@ export async function handler(req){
     const lock=await api(db('portal_registration_requests','?id=eq.'+r.id+'&status=eq.pending'),{status:'processing'},'PATCH',{Prefer:'return=representation'});if(!lock.length)throw new Fail('Solicitação já está sendo processada.');r=lock[0];
     const temporary=password();let created=null;
     try{
-     const data=await api('/auth/v1/admin/users',{email:r.email,password:temporary,email_confirm:true,app_metadata:{portal_request:r.id}});created=data.id||data.user?.id;if(!created)throw new Fail('Não foi possível criar a conta.');
+     const data=await api('/auth/v1/admin/users',{email:r.email,password:temporary,email_confirm:true,user_metadata:{name:r.name,full_name:r.name,display_name:r.name,ra:r.ra,turma:r.class_name},app_metadata:{portal_request:r.id}});created=data.id||data.user?.id;if(!created)throw new Fail('Não foi possível criar a conta.');
      await api('/rest/v1/rpc/portal_finish_registration',{p_request:r.id,p_user:created});
     }catch(e){
      if(created){try{await api('/auth/v1/admin/users/'+created,null,'DELETE');}catch{throw new Fail('Conta criada, mas o vínculo falhou. Não repita: solicite revisão administrativa.',500);}}
@@ -87,3 +118,4 @@ export async function handler(req){
  }catch(e){if(e instanceof SyntaxError)return result({message:'Dados inválidos.'},400);const status=e.status||500;return result({message:status>=500?'Falha no serviço. Tente novamente ou consulte o professor.':e.message},status);}
 }
 Deno.serve(handler);
+
