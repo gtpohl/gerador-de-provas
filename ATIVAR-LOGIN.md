@@ -1,3 +1,3 @@
-# Atualização de cadastro
+# Configuração ativa
 
-Consulte `COMO-TESTAR-CADASTRO.md` para o fluxo atual. O banco e a função de cadastro já estão configurados; não repita a instalação.
+A versão atual usa autoinscrição com senha pessoal. Consulte LEIA-PRIMEIRO-ATUALIZACAO.md. Não repita a instalação do banco.

@@ -1,56 +1,69 @@
-# Atualização preparada — ativação pendente
+# Ateliê de Provas — autoinscrição com senha pessoal
 
-## Configuração ativada após sua aprovação
+## O que muda nesta versão
 
-A migração foi aprovada e aplicada ao Supabase. A função portal-registration está ativa na versão 4. O armazenamento portal-materiais é privado e limita cada arquivo a 20 MB. As regras de distribuição por turma e por aluno foram instaladas.
+O aluno informa nome, e-mail, turma opcional e cria sua própria senha. O banco gera o RA automaticamente. A conta já permite entrar na área do aluno, mas notas, arquivos e conteúdos ficam bloqueados até o professor conferir e aprovar a inscrição.
 
-Verificação antes/depois: 4 contas, 2 resultados e 1 aluno no cadastro gerenciado, sem alteração nessas quantidades. Os testes de dados foram transacionais e revertidos. Não foram alteradas senhas nem notas existentes.
+O professor passa a baixar uma lista de inscrições em Excel ou CSV com nome, RA, turma, e-mail, situação e data. A senha pessoal nunca aparece nessa lista nem no painel do professor.
 
-Você já pode substituir os arquivos do GitHub por este pacote. Não execute novamente os scripts de instalação. O envio de notificações por e-mail continua dependendo da configuração de um serviço de envio.
+A configuração desta versão já foi aplicada ao Supabase. A função portal-registration está ativa na versão 5. O site no GitHub não foi alterado por esta entrega: você precisa atualizar os arquivos do repositório com este ZIP.
 
-## Incluído nos arquivos
+## Atualizar o GitHub
 
-- Bloco destacado “Gerenciamento de alunos e conteúdos” na página inicial.
-- Senha pessoal com mínimo de 8 caracteres; continuam exigidas maiúscula, minúscula, número e símbolo. Senhas atuais não são modificadas.
-- Aviso de troca da senha temporária antes dos campos de nova senha.
-- Edição do nome de exibição pelo painel do professor, para sua conta e as contas administradas/vinculadas às suas avaliações. O nome escolar e resultados históricos não são reescritos.
-- RA automático, no padrão AL-00001000, gerado pelo banco. Os RAs existentes não são renumerados.
-- Turma opcional na inscrição.
-- Arquivos Word (.doc/.docx), Excel (.xls/.xlsx) e PDF, até 5 por publicação e 20 MB por arquivo.
-- Destinatários: todos os seus alunos, uma ou mais turmas, ou alunos específicos. Sem turma pode receber conteúdo geral ou individual.
-- Armazenamento privado: o acesso aos arquivos depende do login e da distribuição definida. Nenhum arquivo de aluno deve ser colocado no GitHub.
-- Exportação dos acessos em Excel (.xlsx) e CSV, ordenada por turma e nome, preservando zeros iniciais do RA.
-- Aviso automático de inscrição por e-mail ao professor, preparado para Brevo. A fila registra avisos pendentes e o painel informa quando o serviço não está configurado.
+1. Guarde seu backup da avaliação no editor.
+2. Descompacte o ZIP e substitua os arquivos na raiz do repositório gerador-de-provas, mantendo index.html na raiz.
+3. As pastas backend/, tests/ e configuracao-supabase/ são referências técnicas; não precisam ser publicadas. Não execute os scripts: a configuração já foi instalada.
+4. Aguarde o GitHub Pages atualizar e recarregue a página ignorando o cache se necessário.
 
-## E-mail: dependência separada
+## Testar o novo fluxo
 
-O envio de notificações não está ativo. Não foi contratada conta nem configurada chave de envio. Para ativar o envio depois, será necessário configurar as credenciais aprovadas da Brevo nos segredos do Supabase: BREVO_API_KEY e BREVO_SENDER_EMAIL. Esses valores não ficam no GitHub e não devem ser enviados em capturas de tela.
+1. No site inicial, clique em “Abrir gerenciamento do professor” e entre com sua conta existente.
+2. Gere ou reutilize um link de cadastro válido no painel. Compartilhe o link completo, com o código após #codigo=.
+3. Abra o link como aluno e preencha nome e e-mail. A turma pode ficar vazia. Escolha e confirme uma senha com pelo menos 8 caracteres, incluindo maiúscula, minúscula, número e símbolo.
+4. Envie o cadastro. Anote o RA exibido e entre na área do aluno com a senha escolhida. Será mostrado “Cadastro aguardando aprovação”.
+5. No painel do professor, atualize a lista, confira a identidade e os dados e clique em “Aprovar acesso”. Para várias inscrições, selecione e use “Aprovar selecionados”. A aprovação não cria outra senha nem exige entrega de credenciais.
+6. O aluno sai e entra novamente com a mesma senha para ver os conteúdos destinados a ele e eventuais notas já publicadas.
+7. Use “Baixar lista de inscrições Excel” ou “CSV” para seu controle. As listas ficam ordenadas por turma e nome e não incluem senha.
 
-Com essas credenciais, a função enviará avisos de novas inscrições ao e-mail da conta do professor que gerou o lote. Nenhuma senha é incluída no e-mail. O painel permite reenviar até 20 avisos pendentes por execução. Sem o serviço, cadastro e aprovação continuam funcionando pelo painel com a configuração atual.
+Para o teste, use e-mail fictício que ainda não tenha conta no projeto. E-mails com contas preexistentes não são sobrescritos. Se já existir uma solicitação para os mesmos dados, o formulário orienta a entrar com a conta existente ou procurar o professor.
 
-## Como usar
+## Aprovação e conferência
 
-1. Substitua no GitHub os arquivos da raiz deste pacote, mantendo index.html na raiz do repositório gerador-de-provas.
-2. backend/, tests/ e configuracao-supabase/ são referências técnicas e não precisam ser publicados. Não execute os scripts por conta própria.
-3. Na página inicial, clique em “Abrir gerenciamento do professor” e entre com sua conta existente.
-4. Gere o link de inscrição. O aluno informa nome, e-mail e, se desejar, turma; o RA aparece após o envio. Ele não escolhe senha nessa etapa.
-5. Confira e aprove os dados. Baixe os acessos temporários em Excel ou CSV antes de sair e entregue cada acesso individualmente.
-6. O aluno entra em aluno.html, troca a senha temporária e passa a ver as notas e conteúdos destinados a ele.
-7. Para avisos, materiais e calendário, escolha os destinatários, preencha o conteúdo e selecione os arquivos. Publicações com falha no envio de arquivos ficam ocultas; exclua o rascunho e envie novamente.
-8. Use “Salvar nome de exibição” no painel para atualizar o nome mostrado na autenticação do Supabase, sem programação.
+Sem confirmação por e-mail, o sistema não comprova que a pessoa controla o endereço informado. Confira identidade, nome e dados antes de liberar o acesso. O usuário pode entrar enquanto aguarda, mas as regras do banco também bloqueiam os dados restritos: não é apenas uma tela oculta.
 
-A lista de senhas temporárias continua somente na memória da aba e no arquivo que você baixar. Se perder uma senha, use Redefinir acesso. Não envie a planilha inteira aos alunos nem publique o arquivo no GitHub.
+Você pode corrigir nome e turma de uma inscrição pendente. Nessa etapa, o RA automático e o e-mail da conta criada ficam preservados, evitando quebrar o login. A edição do nome de exibição continua disponível em sua seção própria.
 
-RAs automáticos são identificadores do portal. Se usar uma lista de avaliação com outro RA escolar, ajuste o vínculo na avaliação antes de publicar as notas. Alunos e resultados antigos continuam com seus identificadores atuais.
+Ao rejeitar uma inscrição, a conta continua sem acesso às notas e conteúdos. Não há exclusão automática de contas.
 
-## Validação
+## Contas antigas e recuperação de acesso
 
-Concluídos: sintaxe dos módulos; testes anteriores de cálculo e envio de notas; testes simulados do servidor; senha de 8 aceita e de 7 rejeitada; cadastro com turma vazia e RA automático; exportação .xlsx lida novamente preservando RA/senha; estrutura HTML, aviso anterior aos campos e links locais.
+As contas, senhas, resultados e alunos já aprovados foram preservados. O novo controle foi adicionado com valor “aprovado” para os cadastros existentes, para que não sejam bloqueados por esta atualização.
 
-Concluídos no Supabase após sua aprovação: migração aplicada; função nova publicada; teste transacional de RA automático, turma vazia, duplicatas e fila de avisos; isolamento por turma/aluno, anexos, rascunhos e troca obrigatória de senha. Os registros de teste foram revertidos. Foi confirmado que visitantes sem login não têm leitura da tabela de arquivos e o bucket é privado.
+O fluxo legado de solicitações sem senha ainda é reconhecido para cadastros antigos, caso existam. O novo formulário usa sempre a autoinscrição.
 
-O endpoint ativo foi conferido por HTTP. A recuperação e configuração do código de cadastro são reconhecidas pelo serviço.
+Se um aluno esquecer a senha, o professor ainda pode usar “Redefinir acesso”, que gera uma senha temporária individual e exige troca no próximo acesso. A seção “Acessos temporários desta sessão” permanece apenas para essa recuperação ou cadastros legados; não é necessária na autoinscrição normal. Senhas pessoais não podem ser visualizadas nem recuperadas pelo professor.
 
-Ainda precisa de seu teste no site após atualizar o GitHub: criação de um acesso com dados fictícios, edição de nome, upload e download de arquivo real e navegação dos destinatários. Não houve envio de e-mail, pois as credenciais desse serviço não estão configuradas.
+## E-mails
 
-O diagnóstico do Supabase continua apontando uma opção preexistente de proteção contra senhas vazadas desativada: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection. As regras de tamanho e tipos de caracteres continuam ativas; nenhum recurso pago foi contratado.
+Esta versão não envia e-mails e não contata a Brevo nem outro provedor externo. As inscrições e avisos ficam registrados no Supabase e são consultados no painel do professor. O código não lê credenciais de envio.
+
+A revisão automática bloqueou uma primeira tentativa porque ela ainda incluía o envio externo de dados ao provedor Brevo. Esse trecho foi removido, e a versão sem envio externo foi publicada com sucesso. Uma integração futura de e-mail precisará ser configurada e autorizada separadamente.
+
+## Outros recursos preservados
+
+Continuam disponíveis o editor de provas, correção, anulação e recálculo, relatórios, nome de exibição editável, RA automático, turma opcional, conteúdos por turmas ou alunos específicos e arquivos Word/Excel/PDF em armazenamento privado.
+
+O RA automático é um identificador do portal. Se a lista importada da avaliação usa outro RA escolar, confira e ajuste o vínculo antes de enviar os resultados.
+
+## Verificação
+
+- Sintaxe de todos os módulos alterados.
+- Testes existentes de cálculo, anulação, pesos, pontos, envio de notas, validação de vínculos e exportação Excel.
+- Testes simulados do servidor para criar conta com senha pessoal, bloquear senha fraca, manter cadastro pendente, aprovar sem reset de senha, rejeitar, evitar duplicatas e preservar contas existentes.
+- Teste da lista exportada: campos e situação corretos, ordenação e ausência de coluna de senha; arquivo Excel lido novamente com os mesmos valores.
+- Testes transacionais no Supabase: conta pendente bloqueada, autoaprovação impedida, rejeição bloqueia e aprovação libera notas/conteúdos. Os registros de teste foram revertidos. Nenhuma senha real foi alterada.
+- Conferência final: 5 contas, 2 resultados e 2 perfis, as mesmas quantidades de antes da instalação. Os perfis anteriores continuam aprovados.
+
+O teste completo com uma nova conta real no navegador deve ser feito após atualizar o GitHub. Não utilizei senhas de usuários existentes para validar esta mudança.
+
+Permanece um aviso preexistente do Supabase sobre proteção contra senhas vazadas desativada: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection. O mínimo de 8 caracteres e a exigência de tipos de caracteres continuam ativos; nenhum recurso pago foi contratado.

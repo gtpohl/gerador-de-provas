@@ -32,34 +32,54 @@ async function directory(u,students){
  for(const a of map.values()){const data=await api('/auth/v1/admin/users/'+a.user_id);const user=data.user||data;accounts.push({...a,email:user.email,display_name:user.user_metadata?.display_name||user.user_metadata?.full_name||user.user_metadata?.name||a.name});}
  return accounts;
 }
-async function notifyRequest(r,attempts=0){
- const key=Deno.env.get('BREVO_API_KEY'),sender=Deno.env.get('BREVO_SENDER_EMAIL');if(!key||!sender)return false;
- const data=await api('/auth/v1/admin/users/'+r.teacher_id),user=data.user||data;
- let sent=false;
- try{const response=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':key,'Content-Type':'application/json'},body:JSON.stringify({sender:{name:'Ateliê de Provas',email:sender},to:[{email:user.email}],subject:'Nova solicitação de cadastro de aluno',textContent:`Nova solicitação recebida.\nNome: ${r.name}\nRA: ${r.ra}\nTurma: ${r.class_name||'Não informada'}\nE-mail: ${r.email}\nConfira e aprove no painel: https://gtpohl.github.io/gerador-de-provas/professor-cadastros.html\nNenhuma senha é enviada neste aviso.`}),signal:AbortSignal.timeout(8000)});sent=response.ok;}catch{}
- await api(db('portal_registration_notifications','?request_id=eq.'+r.id),{status:sent?'sent':'failed',attempts:attempts+1,...(sent?{sent_at:new Date().toISOString()}:{})},'PATCH');return sent;
-}
+// This version intentionally keeps notifications only inside Supabase.
+// No external email provider is contacted and no email credentials are read.
+async function notifyRequest(){return false;}
 export async function handler(req){
  if(req.method==='OPTIONS')return new Response('ok',{headers});
  if(req.method!=='POST')return result({message:'Método inválido.'},405);
  if(req.headers.get('Origin')&&req.headers.get('Origin')!==ORIGIN)return result({message:'Origem não permitida.'},403);
  try{
  const text=await req.text();if(text.length>12000)throw new Fail('Solicitação muito grande.');const b=JSON.parse(text);let out;
- if(b.action==='submit'){
+ if(b.action==='submit'||b.action==='self_signup'){
   if(b.website)return result({ok:true});
   if(typeof b.code!=='string'||!/^[0-9a-f]{48}$/.test(b.code))throw new Fail('Use o link de cadastro fornecido pelo professor.');
   const data=fields(b,true),token_hash=await hash(b.code);
+  if(b.action==='self_signup'&&!validPassword(b.password))throw new Fail('Use 8 a 128 caracteres, com maiúscula, minúscula, número e símbolo.');
   const batches=await api(db('portal_registration_batches','?token_hash=eq.'+token_hash+'&active=eq.true&expires_at=gt.'+encodeURIComponent(new Date().toISOString())));
   if(!batches.length)throw new Fail('Este link de cadastro está fechado ou expirou.');const batch=batches[0];
   const ip=req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'unknown';
   const allowed=await api('/rest/v1/rpc/portal_registration_limit',{p_bucket:await hash(batch.id+':'+ip)});if(!allowed)throw new Fail('Limite de solicitações atingido. Tente novamente em uma hora.',429);
-  const submitted=await api('/rest/v1/rpc/portal_submit_registration_v2',{p_batch:batch.id,p_name:data.name,p_class:data.class_name,p_email:data.email});
-  if(submitted?.id)await notifyRequest({...data,id:submitted.id,ra:submitted.ra,teacher_id:batch.teacher_id}).catch(()=>{});
-  out={ok:true,ra:submitted?.ra||null,message:'Solicitação recebida. Aguarde a conferência do professor. Se já enviou estes dados, não precisa repetir.'};
+  if(b.action==='self_signup'){
+   const reserved=await api('/rest/v1/rpc/portal_reserve_self_signup',{p_batch:batch.id,p_name:data.name,p_class:data.class_name,p_email:data.email});
+   if(!reserved)return result({ok:true,existing:true,message:'Já existe uma inscrição para os dados informados. Se já criou sua conta, entre com sua senha. Caso contrário, fale com o professor.'});
+   let created=null;
+   try{
+    const account=await api('/auth/v1/admin/users',{email:data.email,password:b.password,email_confirm:true,user_metadata:{name:data.name,full_name:data.name,display_name:data.name,ra:reserved.ra,turma:data.class_name},app_metadata:{portal_request:reserved.id}});created=account.id||account.user?.id;
+    if(!created)throw new Fail('Não foi possível criar a conta.');
+    await api('/rest/v1/rpc/portal_finish_self_signup',{p_request:reserved.id,p_user:created});
+   }catch(e){
+    // A timeout can happen after the transaction commits: never delete a linked account.
+    const records=await api(db('portal_registration_requests','?id=eq.'+reserved.id+'&select=user_id')).catch(()=>null);
+    const committed=created&&records?.some(r=>r.user_id===created);
+    if(!committed){
+     if(created&&!records)throw new Fail('Não foi possível confirmar a criação. Tente entrar com sua senha e consulte o professor.',500);
+     if(created)await api('/auth/v1/admin/users/'+created,null,'DELETE');
+     await api(db('portal_registration_requests','?id=eq.'+reserved.id+'&status=eq.processing&user_id=is.null'),null,'DELETE');
+     if(e.status===422||e.status===409)throw new Fail('Este e-mail já possui uma conta ou não pôde ser cadastrado. Use o acesso existente ou fale com o professor. Nenhuma senha existente foi alterada.');throw e;
+    }
+   }
+   await notifyRequest({...data,id:reserved.id,ra:reserved.ra,teacher_id:batch.teacher_id}).catch(()=>{});
+   out={ok:true,ra:reserved.ra,message:'Sua conta foi criada. Entre com o e-mail e a senha que você escolheu. Notas e conteúdos serão liberados após a aprovação do professor.'};
+  }else{
+   const submitted=await api('/rest/v1/rpc/portal_submit_registration_v2',{p_batch:batch.id,p_name:data.name,p_class:data.class_name,p_email:data.email});
+   if(submitted?.id)await notifyRequest({...data,id:submitted.id,ra:submitted.ra,teacher_id:batch.teacher_id}).catch(()=>{});
+   out={ok:true,ra:submitted?.ra||null,message:'Solicitação recebida. Aguarde a conferência do professor. Se já enviou estes dados, não precisa repetir.'};
+  }
  }else{
   const {u}=await identity(req);
   if(b.action==='status'){
-   const rows=await api(db('portal_students','?user_id=eq.'+u.id+'&select=name,display_name,ra,class_name,must_change_password,session_not_before'));
+   const rows=await api(db('portal_students','?user_id=eq.'+u.id+'&select=name,display_name,ra,class_name,must_change_password,approval_status,session_not_before'));
    out={student:rows[0]||null};
   }else if(b.action==='set_password'){
    const rows=await api(db('portal_students','?user_id=eq.'+u.id));if(!rows.length)throw new Fail('Conta não gerenciada por este cadastro.');
@@ -78,8 +98,8 @@ export async function handler(req){
     out={id:rows[0].id,code,expires_at:rows[0].expires_at};
    }else if(b.action==='list'){
     const requests=await api(db('portal_registration_requests','?teacher_id=eq.'+u.id+'&order=created_at.desc&limit=1000'));
-    const students=await api(db('portal_students','?teacher_id=eq.'+u.id+'&select=user_id,name,display_name,ra,class_name,email,must_change_password'));
-    out={requests,batches:await api(db('portal_registration_batches','?teacher_id=eq.'+u.id+'&select=id,title,active,expires_at&order=created_at.desc')),students,accounts:await directory(u,students),notifications:await api(db('portal_registration_notifications','?teacher_id=eq.'+u.id+'&select=request_id,status,attempts')),email_configured:!!(Deno.env.get('BREVO_API_KEY')&&Deno.env.get('BREVO_SENDER_EMAIL'))};
+    const students=await api(db('portal_students','?teacher_id=eq.'+u.id+'&select=user_id,name,display_name,ra,class_name,email,must_change_password,approval_status'));
+    out={requests,batches:await api(db('portal_registration_batches','?teacher_id=eq.'+u.id+'&select=id,title,active,expires_at&order=created_at.desc')),students,accounts:await directory(u,students),notifications:await api(db('portal_registration_notifications','?teacher_id=eq.'+u.id+'&select=request_id,status,attempts')),email_configured:false};
    }else if(b.action==='edit_display_name'){
     if(!uuid(b.user_id))throw new Fail('Conta inválida.');const name=String(b.display_name||'').trim();if(name.length<2||name.length>150)throw new Fail('Informe um nome com 2 a 150 caracteres.');
     if(!await mayManage(u.id,b.user_id))throw new Fail('Conta fora da sua administração.',403);
@@ -92,9 +112,19 @@ export async function handler(req){
     if(!uuid(b.id))throw new Fail('Lote inválido.');await api(db('portal_registration_batches','?id=eq.'+b.id+'&teacher_id=eq.'+u.id),{active:false},'PATCH');out={ok:true};
    }else if(b.action==='edit'||b.action==='reject'){
     const r=await oneRequest(b.id,u.id);if(!['pending','rejected'].includes(r.status))throw new Fail('Este cadastro já está em criação ou aprovado.');
-    await api(db('portal_registration_requests','?id=eq.'+r.id+'&status=eq.'+r.status),b.action==='edit'?{...fields(b),status:'pending'}:{status:'rejected'},'PATCH');out={ok:true};
+    if(r.registration_mode==='self'){
+     if(b.action==='reject'){await api('/rest/v1/rpc/portal_decide_self_signup',{p_request:r.id,p_teacher:u.id,p_approve:false});}
+     else{
+      if((b.email&&b.email.trim().toLowerCase()!==r.email)||(b.ra&&b.ra.trim()!==r.ra))throw new Fail('Nesta inscrição, RA e e-mail de login são preservados. Corrija apenas nome ou turma.');
+      const data=fields({...b,ra:r.ra,email:r.email});
+      await api('/auth/v1/admin/users/'+r.user_id,{user_metadata:{name:data.name,full_name:data.name,display_name:data.name,turma:data.class_name}},'PUT');
+      await api(db('portal_students','?user_id=eq.'+r.user_id+'&teacher_id=eq.'+u.id),{name:data.name,display_name:data.name,class_name:data.class_name,approval_status:'pending'},'PATCH');
+      await api(db('portal_registration_requests','?id=eq.'+r.id),{...data,status:'pending'},'PATCH');
+     }
+    }else await api(db('portal_registration_requests','?id=eq.'+r.id+'&status=eq.'+r.status),b.action==='edit'?{...fields(b),status:'pending'}:{status:'rejected'},'PATCH');out={ok:true};
    }else if(b.action==='approve'){
     let r=await oneRequest(b.id,u.id);if(r.status!=='pending')throw new Fail('Apenas solicitações pendentes podem ser aprovadas.');
+    if(r.registration_mode==='self'){await api('/rest/v1/rpc/portal_decide_self_signup',{p_request:r.id,p_teacher:u.id,p_approve:true});return result({ok:true,approved:true,message:'Acesso liberado. O aluno continua usando a própria senha.'});}
     const lock=await api(db('portal_registration_requests','?id=eq.'+r.id+'&status=eq.pending'),{status:'processing'},'PATCH',{Prefer:'return=representation'});if(!lock.length)throw new Fail('Solicitação já está sendo processada.');r=lock[0];
     const temporary=password();let created=null;
     try{
@@ -118,4 +148,5 @@ export async function handler(req){
  }catch(e){if(e instanceof SyntaxError)return result({message:'Dados inválidos.'},400);const status=e.status||500;return result({message:status>=500?'Falha no serviço. Tente novamente ou consulte o professor.':e.message},status);}
 }
 Deno.serve(handler);
+
 
