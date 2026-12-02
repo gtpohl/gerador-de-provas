@@ -2,7 +2,7 @@ import {downloadFile} from './content-files.js';
 import {login,logout,request,recover,acceptRecovery,changePassword,configured,edge} from './portal-api.js';
 const $=id=>document.getElementById(id),status=t=>$('status').textContent=t,fmt=n=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:2});let managed=false;
 function paragraph(parent,text,cls=''){const p=document.createElement('p');p.textContent=text;p.className=cls;parent.append(p);return p;}
-function clear(){for(const id of ['results','notice','material','event','profile'])$(id).replaceChildren();$('dashboard').hidden=true;$('pending-registration').hidden=true;}
+function clear(){delete window.chemistryPortal;$('chemistry-app').replaceChildren();for(const id of ['results','notice','material','event','profile'])$(id).replaceChildren();$('dashboard').hidden=true;$('pending-registration').hidden=true;}
 function empty(parent,text){paragraph(parent,text,'empty');}
 async function load(user){
  const {student}=await edge({action:'status'});managed=!!student;
@@ -15,6 +15,13 @@ async function load(user){
  const items=await request('/rest/v1/portal_student_content?select=id,kind,title,body,url,event_date&published=eq.true&order=event_date.asc.nullslast,created_at.desc');
  for(const kind of ['notice','material','event']){const selected=items.filter(c=>c.kind===kind);if(!selected.length)empty($(kind),'Seu professor ainda não publicou conteúdos nesta seção.');for(const c of selected){const a=document.createElement('article'),h=document.createElement('h3');h.textContent=c.title;a.append(h);if(c.event_date)paragraph(a,new Date(c.event_date+'T12:00:00').toLocaleDateString('pt-BR'),'date');if(c.body)paragraph(a,c.body,'body-text');if(c.url&&/^https:\/\//.test(c.url)){const link=document.createElement('a');link.href=c.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Abrir material';a.append(link);}for(const f of files.filter(f=>f.content_id===c.id)){const b=document.createElement('button');b.textContent='Baixar '+f.original_name;b.onclick=async()=>{b.disabled=true;try{await downloadFile(f);}catch(e){status(e.message);}finally{b.disabled=false;}};a.append(b);}$(kind).append(a);}}
  const profile=$('profile');paragraph(profile,student?`${student.display_name||student.name} · RA ${student.ra} · Turma ${student.class_name}`:user.email);paragraph(profile,'Para corrigir seus dados ou redefinir seu acesso, fale com o professor.','muted');
+ window.chemistryPortal={
+ userId:user.id,
+ openArea:()=>document.querySelector('[data-tab="results"]').click(),
+ load:()=>request('/rest/v1/portal_chemistry_progress?select=track,payload'),
+ save:(track,payload)=>request('/rest/v1/portal_chemistry_progress?on_conflict=user_id,track',{user_id:user.id,track,payload,updated_at:new Date().toISOString()},'POST',{headers:{Prefer:'resolution=merge-duplicates,return=minimal'}})
+};
+ const chemistryFrame=document.createElement('iframe');chemistryFrame.src='quimica/index.html';chemistryFrame.title='Química na web — atividades e progresso';chemistryFrame.style.cssText='width:100%;height:85vh;min-height:600px;border:0';$('chemistry-app').append(chemistryFrame);
  $('heading').textContent=student?'Olá, '+(student.display_name||student.name).split(' ')[0]+'.':'Seu espaço de aprendizagem.';$('access').hidden=true;$('dashboard').hidden=false;status('Você está conectado.');
 }
 $('login').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{clear();status('Entrando…');const user=await login($('email').value.trim(),$('password').value);$('password').value='';$('exit').hidden=false;await load(user);}catch(e){clear();status(e.message);}finally{b.disabled=false;}};

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f7f3">
+<meta name="description" content="Aprenda química em trilhas para crianças, jovens e adultos, com lições curtas, desafios e revisão.">
+<title>Química na web</title>
+<link rel="icon" type="image/webp" href="quimica-na-web.webp">
+<link rel="stylesheet" href="style.css">
+<script src="content.js" defer></script>
+<script src="advanced.js" defer></script>
+<script src="memory.js" defer></script>
+<script type="module" src="portal-boot.js"></script>
+</head>
+<body><p id="cloud-status" role="status" style="padding:12px 20px;margin:0;background:#e5f3ee;color:#123e33">Conectando ao seu progresso…</p>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="#trilha"><img class="brand-logo" src="quimica-na-web.webp" alt=""><span>Química<span class="brand-accent"> na web</span></span></a>
+    <nav aria-label="Navegação principal" id="nav">
+      <a href="#trilha" data-page="trilha"><span data-icon="route"></span>Trilha</a>
+      <a href="#revisao" data-page="revisao"><span data-icon="repeat"></span>Revisão</a>
+      <a href="#elementos" data-page="elementos"><span data-icon="grid"></span>Elementos</a>
+      <a href="#progresso" data-page="progresso"><span data-icon="chart"></span>Meu progresso</a>
+    </nav>
+    <div class="side-footer"><span class="avatar" data-icon="user"></span><div><strong>Aprendiz</strong><small>Química na web</small></div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <a class="mobile-brand" href="#trilha" aria-label="Química na web"><img src="quimica-na-web.webp" alt=""></a>
+      <strong id="page-label">Trilha de química</strong>
+      <div class="top-stats" id="top-stats"></div>
+    </header>
+    <div class="columns">
+      <div class="learning-column">
+        <div class="track-picker" role="group" aria-label="Escolha sua trilha">
+          <button type="button" data-track="children">Para crianças</button>
+          <button type="button" data-track="advanced">Para jovens e adultos</button>
+        </div>
+        <main id="main" tabindex="-1"></main>
+      </div>
+      <aside class="right-rail" id="rail" aria-label="Resumo de progresso"></aside>
+    </div>
+  </div>
+</div>
+<dialog id="lesson-dialog" aria-labelledby="lesson-title"><div id="lesson"></div></dialog>
+<dialog id="private-lessons-dialog" aria-labelledby="private-lessons-title">
+  <div class="dialog-top">
+    <h2 id="private-lessons-title">Aulas Particulares</h2>
+    <form method="dialog">
+      <button class="close" type="submit" aria-label="Fechar" data-icon="close"></button>
+    </form>
+  </div>
+  <img src="aulas-particulares.webp" alt="Química na web, aulas particulares" width="800" height="800">
+</dialog>
+</body>
+</html>
