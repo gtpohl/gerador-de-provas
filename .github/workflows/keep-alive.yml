@@ -20,7 +20,7 @@ jobs:
           curl --fail-with-body --silent --show-error \
             --max-time 30 \
             --request POST \
-            --url "https://duzke jrxmbxjezbxwesb.supabase.co/rest/v1/rpc/keep_alive" \
+            --url "https://duzkejrxmbxjezbxwesb.supabase.co/rest/v1/rpc/keep_alive" \
             --header "apikey: $SUPABASE_KEY" \
             --header "Content-Type: application/json" \
             --data '{}'
