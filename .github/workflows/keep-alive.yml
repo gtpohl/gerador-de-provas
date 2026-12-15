@@ -2,7 +2,7 @@ name: Supabase Keep Alive
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '17 11 * * *'
   workflow_dispatch:
 
 permissions: {}
