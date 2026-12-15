@@ -10,17 +10,46 @@ permissions: {}
 jobs:
   keep-alive:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
 
     steps:
       - name: Consultar Supabase
         env:
           SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          curl --fail-with-body --silent --show-error \
-            --max-time 30 \
-            --request POST \
-            --url "https://duzkejrxmbxjezbxwesb.supabase.co/rest/v1/rpc/keep_alive" \
-            --header "apikey: $SUPABASE_KEY" \
-            --header "Content-Type: application/json" \
-            --data '{}'
+          attempt=1
+          max_attempts=5
+
+          while [ "$attempt" -le "$max_attempts" ]; do
+            if curl --fail-with-body --silent --show-error \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --request POST \
+              --url "https://duzkejrxmbxjezbxwesb.supabase.co/rest/v1/rpc/keep_alive" \
+              --header "apikey: $SUPABASE_KEY" \
+              --header "Content-Type: application/json" \
+              --data '{}'; then
+              echo "Supabase keep-alive concluído com sucesso na tentativa $attempt."
+              exit 0
+            else
+              curl_status=$?
+            fi
+
+            case "$curl_status" in
+              6|7|28|35|52|55|56)
+                if [ "$attempt" -eq "$max_attempts" ]; then
+                  echo "Falha de rede após $max_attempts tentativas."
+                  exit "$curl_status"
+                fi
+                delay=$((attempt * 10))
+                echo "Falha transitória de rede (curl $curl_status). Nova tentativa em ${delay}s..."
+                sleep "$delay"
+                ;;
+              *)
+                echo "Falha não transitória (curl $curl_status). Encerrando sem novas tentativas."
+                exit "$curl_status"
+                ;;
+            esac
+
+            attempt=$((attempt + 1))
+          done
