@@ -1,14 +1,37 @@
 import * as XLSX from './vendor/xlsx.mjs';
 import {uploadFiles,validateFiles,deleteContent,downloadFile} from './content-files.js';
 import {login,logout,request,edge} from './portal-api.js';
-const $=id=>document.getElementById(id),status=t=>$('status').textContent=t;let requests=[],students=[],accounts=[],credentials=[],teacherId=null,busy=false;
+const $=id=>document.getElementById(id),status=t=>$('status').textContent=t;let requests=[],students=[],accounts=[],credentials=[],teacherId=null,busy=false;const invitationLinks=new Map();
 function element(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;}
 async function run(fn){if(busy)return;busy=true;for(const b of document.querySelectorAll('button'))b.disabled=true;try{await fn();}catch(e){status(e.message);}finally{busy=false;for(const b of document.querySelectorAll('button'))b.disabled=false;}}
 function action(text,fn){const b=element('button',text);b.type='button';b.onclick=()=>run(fn);return b;}
 function sortedCredentials(){return [...credentials].sort((a,b)=>(a.class_name||'Sem turma').localeCompare(b.class_name||'Sem turma','pt-BR',{numeric:true})||a.name.localeCompare(b.name,'pt-BR'));}
 function credentialsView(){const box=$('credential-list');box.replaceChildren();$('credentials').hidden=!credentials.length;if(!credentials.length)return;const table=element('table'),head=element('tr');for(const t of ['Nome','RA','Turma','E-mail','Senha temporária'])head.append(element('th',t));table.append(head);for(const c of sortedCredentials()){const tr=element('tr');for(const value of [c.name,c.ra,c.class_name,c.email,c.password])tr.append(element('td',value));table.append(tr);}box.append(table);}
 function remember(c){credentials=credentials.filter(x=>x.user_id!==c.user_id);credentials.push(c);credentialsView();}
-async function refresh(){const data=await edge({action:'list'});requests=data.requests;students=data.students;accounts=data.accounts||students;renderRequests();renderNames();renderRecipients();$('email-state').textContent=data.email_configured?'Envio configurado. Avisos são enviados após novas inscrições.':'Esta versão registra as inscrições somente neste painel. Não há envio de e-mails.';$('retry-emails').hidden=!data.email_configured;const batches=$('batches');batches.replaceChildren();const b=data.batches.find(b=>b.id==='b6e79f4a-44ae-463b-b09a-2852657ccd05');if(b){const expired=Date.parse(b.expires_at)<=Date.now();const open=b.active&&!expired;const p=element('p',expired?'O período de inscrições expirou. Solicite a renovação do portal.':open?'Novas inscrições abertas.':'Novas inscrições fechadas.');if(!expired)p.append(action(open?'Fechar novas inscrições':'Abrir novas inscrições',async()=>{await edge({action:'set_batch_active',id:b.id,active:!open});await refresh();status(open?'Novas inscrições fechadas.':'Novas inscrições abertas.');}));batches.append(p);}else batches.append(element('p','Não foi possível localizar a configuração de inscrições do portal.'));await loadContents();}
+async function refresh(){const data=await edge({action:'list'});requests=data.requests;students=data.students;accounts=data.accounts||students;renderRequests();renderNames();renderRecipients();$('email-state').textContent=data.email_configured?'Envio configurado. Avisos são enviados após novas inscrições.':'Esta versão registra as inscrições somente neste painel. Não há envio de e-mails.';$('retry-emails').hidden=!data.email_configured;renderBatches(data.batches||[]);await loadContents();}
+function renderBatches(items){
+ const box=$('batches');box.replaceChildren();
+ if(!items.length)box.append(element('p','Nenhum lote criado. Abra um lote para gerar um link de inscrição.'));
+ for(const b of items){
+  const row=element('article'),expired=Date.parse(b.expires_at)<=Date.now(),open=b.active&&!expired;
+  row.append(element('h3',b.title||'Inscrições'),element('p',expired?'Expirado':open?'Aberto até '+new Date(b.expires_at).toLocaleDateString('pt-BR'):'Fechado'));
+  if(open){
+   const link=invitationLinks.get(b.id);
+   if(link){const field=element('input');field.readOnly=true;field.value=link;field.setAttribute('aria-label','Link de inscrição '+b.title);row.append(field,action('Copiar link de inscrição',async()=>{try{await navigator.clipboard.writeText(link);status('Link de inscrição copiado.');}catch{field.focus();field.select();status('Selecione e copie o link.');}}));}
+   else row.append(element('p','O código original não é recuperável pelo painel. Se perdeu o link, feche este lote e crie outro.'));
+   row.append(action('Fechar inscrições',async()=>{if(!confirm('Fechar este lote de inscrições?'))return;await edge({action:'close_batch',id:b.id});invitationLinks.delete(b.id);await refresh();status('Lote fechado.');}));
+  }
+  box.append(row);
+ }
+}
+$('new-batch-form').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const title=$('batch-title').value.trim();if(!title)throw Error('Informe o nome do lote.');
+ const b=await edge({action:'new_batch',title});
+ if(!b.id||!(/^[0-9a-f]{48}$/.test(b.code)))throw Error('Não foi possível gerar o link.');
+ const url=new URL('portal-aluno.html',location.href);url.hash='codigo='+b.code;invitationLinks.set(b.id,url.href);
+ $('batch-title').value='';await refresh();status('Lote criado. Copie o link antes de sair.');
+});};
+$('student-home-url').value=new URL('portal-aluno.html',location.href).href;
 function renderRequests(){
  const pending=requests.filter(r=>['pending','processing'].includes(r.status));
  const approved=requests.filter(r=>r.status==='approved');
@@ -30,7 +53,7 @@ $('select-all').onchange=()=>{for(const c of document.querySelectorAll('[data-re
 $('approve-selected').onclick=()=>run(async()=>{const ids=[...document.querySelectorAll('[data-request]:checked')].map(c=>c.dataset.request);if(!ids.length)throw Error('Selecione pelo menos uma solicitação pendente.');if(!confirm('Aprovar '+ids.length+' inscrição(ões)? Confira e salve as correções antes de continuar.'))return;let ok=0;const failures=[];for(const id of ids){const r=requests.find(r=>r.id===id);status(`Aprovando inscrições: ${ok+failures.length+1} de ${ids.length}…`);try{const out=await edge({action:'approve',id});if(out.credential)remember(out.credential);ok++;}catch(e){failures.push(r.name+': '+e.message);}}await refresh();status(`${ok} inscrição(ões) aprovada(s). Os alunos usam as próprias senhas; eventuais acessos legados ficam na seção de senhas temporárias.`+(failures.length?'\nPendências:\n'+failures.join('\n'):''));});
 $('download').onclick=()=>{const cell=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';const rows=[['Nome','RA','Turma','E-mail','Senha temporária','UUID'],...sortedCredentials().map(c=>[c.name,c.ra,c.class_name,c.email,c.password,c.user_id])];const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=element('a');a.href=url;a.download='acessos-temporarios.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('clear-credentials').onclick=()=>{if(confirm('Apagar as senhas exibidas? Confira se já baixou a lista.')){credentials=[];credentialsView();}};
-$('logout').onclick=()=>run(async()=>{if(credentials.length&&!confirm('Ao sair, as senhas desta sessão serão apagadas. Já baixou a lista?'))return;try{await logout();}catch{}credentials=[];credentialsView();$('panel').hidden=true;$('access').hidden=false;status('Você saiu.');});
+$('logout').onclick=()=>run(async()=>{if(credentials.length&&!confirm('Ao sair, as senhas desta sessão serão apagadas. Já baixou a lista?'))return;try{await logout();}catch{}credentials=[];invitationLinks.clear();credentialsView();$('panel').hidden=true;$('access').hidden=false;status('Você saiu.');});
 async function loadContents(){const rows=await request('/rest/v1/portal_student_content?teacher_id=eq.'+teacherId+'&select=*&order=created_at.desc');const attachments=await request('/rest/v1/portal_content_files?select=id,content_id,original_name,path');const box=$('contents');box.replaceChildren();if(!rows.length)box.append(element('p','Nenhum conteúdo cadastrado.'));for(const c of rows){const a=element('article');a.append(element('h3',c.title),element('p',`${{notice:'Aviso',material:'Material',event:'Calendário'}[c.kind]} · ${audienceLabel(c)} · ${c.published?'Publicado':'Oculto'}`),element('p',c.body));for(const file of attachments.filter(f=>f.content_id===c.id))a.append(action('Baixar '+file.original_name,()=>downloadFile(file)));a.append(action(c.published?'Ocultar':'Publicar',async()=>{await request('/rest/v1/portal_student_content?id=eq.'+c.id,{published:!c.published},'PATCH');await loadContents();status('Visibilidade atualizada.');}));a.append(action('Excluir conteúdo',async()=>{if(!confirm('Excluir '+c.title+'?'))return;await deleteContent(c.id);await loadContents();status('Conteúdo excluído.');}));box.append(a);}}
 $('content-form').onsubmit=e=>{e.preventDefault();run(async()=>{const url=$('content-url').value.trim();if(url&&!/^https:\/\//.test(url))throw Error('Use um link iniciado por https://.');const kind=$('content-kind').value,date=$('content-date').value;if(kind==='event'&&!date)throw Error('Informe a data da avaliação.');const files=[...$('content-files').files];validateFiles(files);const audience=selectedAudience();
  const rows=await request('/rest/v1/portal_student_content',{teacher_id:teacherId,kind,title:$('content-title').value.trim(),body:$('content-body').value,class_name:'',...audience,url:url||null,event_date:date||null,published:false},'POST',{headers:{Prefer:'return=representation'}});const content=rows[0];
